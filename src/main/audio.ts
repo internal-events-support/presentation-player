@@ -27,10 +27,8 @@ export class AudioRouter {
     this.ready = this.win.loadFile(path.join(staticDir, 'audio.html')).catch(() => undefined);
   }
 
-  /** The system's sound devices. */
-  list(): AudioDevice[] {
-    return [{ id: DEFAULT_DEVICE, name: 'System default', isDefault: true }, ...this.devices.filter((d) => d.id !== 'default')];
-  }
+  /** The system's sound devices, the default one marked. ("default" itself is always there too.) */
+  list(): AudioDevice[] { return this.devices; }
 
   configure(s: Settings): void {
     const config = {

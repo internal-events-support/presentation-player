@@ -19,6 +19,10 @@ test('notes from the player keep bold and italic, and trim the ends', () => {
 
 const playerHtml = (slides: unknown[]) => `<script>var viewerData = {foo: 1, docData: ${JSON.stringify([[960, 540], slides, []])}, bar: 2};</script>`;
 
+test('soft line breaks in notes become new lines', () => {
+  assert.equal(notesFromHtml('<p>Sources:\uFFFDa\u000bb\r\nc</p>').text, 'Sources:\na\nb\nc');
+});
+
 test('the player page gives slides, clicks, hidden slides and notes', () => {
   const pages = parsePlayerPages(playerHtml([
     ['p1', 0, 'One', [], [], 0, 0, [[[1], [2]], false, 0], 0, '<p>First</p>', 0, 0, 1],

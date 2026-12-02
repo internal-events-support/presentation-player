@@ -10,6 +10,8 @@ export class NotesBuilder {
 
   append(text: string | null | undefined, bold = false, italic = false): void {
     if (!text) return;
+    // A soft line break in Google's notes arrives as a vertical tab, a line separator or, mangled, as U+FFFD.
+    text = text.replace(/\r\n?|[\v\u2028\u2029\uFFFD]/g, '\n');
     if (bold || italic) {
       const last = this.styles[this.styles.length - 1];
       if (last && last.start + last.length === this.text.length && last.bold === bold && last.italic === italic) last.length += text.length;

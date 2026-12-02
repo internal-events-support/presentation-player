@@ -1,6 +1,6 @@
 // Starts the app: its settings, the Google profile, NDI, the outputs, the web server the interface comes from, the
 // window, and the live player. On Windows and Linux alike.
-import { appIcon, chromeUserAgent, localDataDir, setAppId, useBundledNdi } from '@neriftafu/app-core/main/platform';
+import { appIcon, chromeUserAgent, localDataDir, ownTitleBar, setAppId, useBundledNdi } from '@neriftafu/app-core/main/platform';
 import { mayStart, releasesPage, Updater } from '@neriftafu/app-core/main/updater';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import crypto from 'node:crypto';
@@ -205,7 +205,7 @@ function openWindow(api: ApiServer, s: Settings): BrowserWindow {
   const bounds = fits ? { x: p!.x, y: p!.y, width: p!.width, height: p!.height }
     : { x: area.x + Math.round((area.width - size.width) / 2), y: area.y + Math.round((area.height - size.height) / 2), ...size };
   const win = new BrowserWindow({
-    ...bounds, minWidth: 940, minHeight: 620, title: 'Presentation Player', icon: ICON, frame: false, backgroundColor: '#222222', show: false,
+    ...bounds, minWidth: 940, minHeight: 620, title: 'Presentation Player', icon: ICON, ...ownTitleBar(47), backgroundColor: '#222222', show: false,
     webPreferences: { preload: PRELOAD('ui'), contextIsolation: true, sandbox: true, spellcheck: false },
   });
   if (fits && p!.maximized) win.maximize();

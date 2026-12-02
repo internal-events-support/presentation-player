@@ -3,6 +3,9 @@
   'use strict';
 
   const $ = (sel, root = document) => root.querySelector(sel);
+  // On Windows the top bar is the window's title bar, with Windows' own buttons over it. Under the desktop's own
+  // title bar (Linux), or in a browser, it's just a bar.
+  document.documentElement.classList.toggle('native-frame', !(navigator.windowControlsOverlay && navigator.windowControlsOverlay.visible));
   const app = $('#app');
 
   // The desktop window passes a secret in the URL fragment; it unlocks settings and restart.
@@ -133,6 +136,7 @@
   function render(s) {
     const prev = state;
     state = s;
+    renderStatusBar();
 
     // Loads started elsewhere (Companion, a phone, the HTTP API, or reopening the last deck at
     // startup) get the same overlay as ones started from this window.
@@ -631,7 +635,28 @@
     $(id).addEventListener('click', () => { closeMenu(); editMaster(null); });
   }
 
+  // The status bar: the NDI outputs and who's watching, the remote control's address, and the version.
+  function renderStatusBar() {
+    const s = state;
+    const ndi = $('#sbNdi');
+    if (s && s.ndiError) {
+      ndi.className = 'sb-bad';
+      ndi.textContent = s.ndiError;
+    } else if (s) {
+      ndi.className = '';
+      const out = (name, n) => `<span class="dot${n ? ' on' : ''}"></span>${esc(name)} · ${n ? `${n} watching` : 'not watched'}`;
+      ndi.innerHTML = `${out(s.slidesNdiName || 'Slides', s.slidesReceivers)} &nbsp; ${out(s.notesNdiName || 'Presenter view', s.notesReceivers)}`;
+      ndi.title = s.ndiDiscovery ? `NDI discovery server: ${s.ndiDiscovery}` : 'NDI outputs';
+    }
+    const remote = $('#sbRemote');
+    remote.textContent = !info ? '' : info.warning ? 'Remote control off: port in use'
+      : info.remoteEnabled && info.remoteUrls.length ? `Remote control at ${info.remoteUrls[0].replace(/^http:\/\//, '').replace(/\/$/, '')}` : 'Remote control on this computer only';
+    $('#sbStatus').textContent = s ? s.status : '';
+    $('#sbVersion').textContent = info && info.version ? `v${info.version}` : '';
+  }
+
   function renderRemote() {
+    renderStatusBar();
     const box = $('#remoteUrls');
     if (!info) { box.innerHTML = ''; return; }
     if (info.warning) {
@@ -1504,11 +1529,6 @@
   // The top bar is the window's title bar, so it has the caption buttons too (see src/main/main.ts).
   const host = isDesktop && window.ppHost;
   if (host) {
-    document.body.classList.add('has-frame');
-    $('.win-buttons').addEventListener('click', e => {
-      const b = e.target.closest('[data-win]');
-      if (b) host.postMessage(`window:${b.dataset.win}`);
-    });
     // Presentation files can be dropped anywhere on the window.
     for (const type of ['dragover', 'drop']) document.addEventListener(type, e => {
       if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
@@ -1521,11 +1541,6 @@
         const files = JSON.parse(e.data.slice(6));
         if ($('#masterDialog').open) addParts(files.map(parseSlidesUrl).filter(l => l.id));
         else if (files.length && !$('#settingsDialog').open) { closeDialog('#openDialog'); openPresentation(files[0]); }
-      }
-      if (e.data === 'window:normal' || e.data === 'window:maximized') {
-        const max = e.data === 'window:maximized';
-        document.body.classList.toggle('is-maximized', max);
-        $('[data-win="maximize"]').title = max ? 'Restore' : 'Maximise';
       }
     });
     host.postMessage('window:ready');

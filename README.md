@@ -1,30 +1,34 @@
 # Presentation Player
 
-A Windows app for running presentations at events. It plays Google Slides decks (with their animations, transitions and video), PowerPoint files and PDFs, and gives you two outputs: the slides, and a presenter view with the current slide, next slide and speaker notes.
+An app for running presentations at events, on Windows and Linux. It plays Google Slides decks (with their animations, transitions and video), PowerPoint files and PDFs, and gives you two outputs: the slides, and a presenter view with the current slide, next slide and speaker notes.
 
 Both outputs go out over NDI, and can also be shown full screen on a display or in a window. You can run it from the app, the keyboard, a clicker, a phone on the same network, or [over HTTP](docs/http-api.md) from something like Companion.
 
 ![The app with a deck open, showing both outputs and the strip of slides](docs/images/app.png)
 
-**[Download the installer](https://github.com/internal-events-support/presentation-player/releases/latest/download/PresentationPlayer-Setup.exe)**
+**Download: [Windows installer](https://github.com/internal-events-support/presentation-player/releases/latest/download/PresentationPlayer-Setup.exe) · [Linux AppImage](https://github.com/internal-events-support/presentation-player/releases/latest/download/PresentationPlayer-x86_64.AppImage) · [Linux .deb](https://github.com/internal-events-support/presentation-player/releases/latest)**
 
 ## Installing
 
 You need:
 
-- 64-bit Windows 11, or Windows 10 version 2004 or later
-- the NDI 6 runtime, which comes with [NDI Tools](https://ndi.video/tools/)
-- PowerPoint or [LibreOffice](https://www.libreoffice.org/), but only for PowerPoint files
+- 64-bit Windows 10 or 11, or 64-bit Linux
+- on Windows, the NDI 6 runtime, which comes with [NDI Tools](https://ndi.video/tools/). The Linux packages carry NDI themselves
+- PowerPoint (Windows) or [LibreOffice](https://www.libreoffice.org/), but only for PowerPoint files
 
-Run the installer. It doesn't need an administrator, and installs the WebView2 runtime if you don't have it. Windows SmartScreen may warn you because the installer isn't code-signed.
+On Windows, run the installer. It doesn't need an administrator. Windows SmartScreen may warn you because the installer isn't code-signed.
 
-If you have version 2.0.0 or earlier (the single exe), close it, run the installer and delete the old exe. Your settings and Google sign-in are kept, but Windows may ask about the firewall again.
+On Linux, use the AppImage, which updates itself, or install the .deb. The AppImage needs FUSE: on Ubuntu 24.04 and later that's `sudo apt install libfuse2t64`. Without it, the .deb works as it is.
 
-To remove the app use Settings → Apps in Windows. Your settings and Google sign-in are left on the computer.
+### From version 2
+
+Version 3 is a new app underneath, the same on Windows and Linux, so version 2 can't update to it by itself. Install version 3, then remove version 2 in Settings → Apps. Your settings, recent presentations and master decks are kept. Sign in to Google again in Settings → Google account, as version 3 keeps its sign-in in a profile of its own. ASIO is gone: pick the interface's own device in Settings → Audio instead.
+
+To remove the app use Settings → Apps in Windows, or your package manager on Linux. Your settings and Google sign-in are left on the computer.
 
 ### Updates
 
-The app looks for updates when it starts, and about every six hours while nothing is open. It downloads them in the background and installs them when you close it. To install one sooner, press Update in the top bar, and the app closes and reopens in a few seconds. It won't update while a second copy is open.
+The app looks for updates when it starts and every six hours, but not while it's showing a presentation. It downloads them in the background and installs them when you close it. To install one sooner, press Update in the top bar, and the app closes and reopens in a few seconds. On Linux only the AppImage updates itself; a .deb is updated by installing the new one.
 
 It never updates or restarts by itself while it's running, or as it starts, so if you have to reopen it during a show you get the same version. You can turn automatic updates off in Settings → Updates.
 
@@ -123,20 +127,13 @@ If a deck won't open, the app tells you whether you need to sign in or ask the o
 
 Google ends the session every so often, sooner for some organisations. When that happens a Sign in again button appears in the top bar. Public decks still work in the meantime.
 
-Your session is kept in the app's built-in browser, encrypted by Windows for your user account. The app doesn't store a password or token itself.
+Your session is kept in the app's built-in browser, encrypted for your user account by Windows, or by the desktop's keyring on Linux. The app doesn't store a password or token itself.
 
 ## Audio
 
 Sound from the slides plays on the devices you pick in Settings → Audio, which starts as the system default. There's an output, normally the interface feeding your mixer, and an optional monitor such as headphones. Each has its own volume. Audio isn't sent over NDI.
 
-### ASIO
-
-Pick an ASIO driver as the device for the lowest delay. You can then choose the pair of outputs, open the driver's own settings (which is usually where the buffer size is), and set a safety buffer. That starts at 60 ms. Lower it for less delay, and put it back up if you hear dropouts. The estimated total delay is shown next to it.
-
-- It can be used for the output or the monitor, but not both at once.
-- The driver has to be 64-bit.
-- It runs at 48 kHz, and the app will switch the interface to that. Check this if it's clocked with other gear.
-- Many drivers can only be used by one app at a time.
+The app keeps about 60 ms of sound queued for each device, which is enough not to run dry. Any device the system has can be used, including multichannel interfaces, which play the slides' sound on their first two outputs.
 
 ## Settings
 
@@ -144,10 +141,14 @@ Changes to the NDI names, resolution, frame rate and remote control need a resta
 
 If your network has an NDI discovery server, enter it under Discovery server, e.g. `192.168.1.10` or `ndi-ds.local:5959`. Separate several with commas. It's only used by this app, and everything else in NDI Access Manager still applies.
 
-Settings are saved in `%APPDATA%\PresentationPlayer\settings.json`. To run a second copy with its own NDI names, port and Google sign-in, give it another settings file:
+Settings are saved in `%APPDATA%\PresentationPlayer\settings.json` on Windows and `~/.config/PresentationPlayer/settings.json` on Linux. To run a second copy with its own NDI names, port and Google sign-in, give it another settings file:
 
 ```bash
-PresentationPlayer.exe --settings "C:\path\to\second-settings.json"
+"Presentation Player.exe" --settings "C:\path\to\second-settings.json"
+```
+
+```bash
+presentation-player --settings ~/second-settings.json
 ```
 
 ## Development

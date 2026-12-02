@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Plays the slides' sound on the chosen devices (see src/main/audio.ts). Never shown. -->
+<meta charset="utf-8">
+<title>Audio</title>
+<script>
+  'use strict';
+  const host = window.ppAudio;
+
+  // Each device has a ring buffer on its audio thread, fed with the player's sound, which it resamples to the
+  // device's own rate. About 60 ms is kept queued: enough not to run dry, not enough to hear the delay.
+  const WORKLET = `registerProcessor('pp-out', class extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.size = 1 << 16; this.buf = new Float32Array(this.size * 2); this.r = 0; this.w = 0; this.frac = 0; this.step = 1; this.started = false;
+      this.port.onmessage = e => {
+        const { samples, rate } = e.data;
+        this.step = rate / sampleRate;
+        for (let i = 0; i + 1 < samples.length; i += 2) {
+          this.buf[(this.w % this.size) * 2] = samples[i];
+          this.buf[(this.w % this.size) * 2 + 1] = samples[i + 1];
+          this.w++;
+        }
+        // Too far behind (the device stalled): skip ahead to keep the delay down.
+        if (this.w - this.r > rate * 0.25) { this.r = this.w - Math.round(rate * 0.06); this.frac = 0; }
+      };
+    }
+    process(inputs, outputs) {
+      const out = outputs[0], L = out[0], R = out[1] || out[0];
+      const queued = this.w - this.r;
+      if (!this.started && queued < 0.04 * sampleRate * this.step) { L.fill(0); R.fill(0); return true; }
+      this.started = true;
+      for (let i = 0; i < L.length; i++) {
+        if (this.w - this.r < 2) { L[i] = 0; R[i] = 0; this.started = false; continue; }
+        const a = (this.r % this.size) * 2, b = ((this.r + 1) % this.size) * 2, f = this.frac;
+        L[i] = this.buf[a] + (this.buf[b] - this.buf[a]) * f;
+        R[i] = this.buf[a + 1] + (this.buf[b + 1] - this.buf[a + 1]) * f;
+        this.frac += this.step;
+        const whole = Math.floor(this.frac);
+        this.r += whole; this.frac -= whole;
+      }
+      return true;
+    }
+  });`;
+  const workletUrl = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+
+  const outputs = { output: null, monitor: null };
+  let devices = [];
+
+  async function listDevices() {
+    try {
+      // Device names only come with the media permission, which the app gives this window.
+      const all = await navigator.mediaDevices.enumerateDevices();
+      devices = all.filter(d => d.kind === 'audiooutput').map(d => ({ id: d.deviceId, name: d.label || 'Sound device', isDefault: d.deviceId === 'default' }));
+      host.devices(devices);
+    } catch { /* none to tell */ }
+  }
+
+  async function open(which, device, volume) {
+    const was = outputs[which];
+    if (was && was.device === device) { was.gain.gain.value = volume; return null; }
+    if (was) { outputs[which] = null; await was.ctx.close().catch(() => {}); }
+    if (!device || device === 'none') return null;
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    try {
+      if (device !== 'default') {
+        if (!devices.some(d => d.id === device)) throw new Error('it isn’t connected');
+        await ctx.setSinkId(device);
+      }
+      await ctx.audioWorklet.addModule(workletUrl);
+      const node = new AudioWorkletNode(ctx, 'pp-out', { numberOfInputs: 0, outputChannelCount: [2] });
+      const gain = ctx.createGain();
+      gain.gain.value = volume;
+      node.connect(gain).connect(ctx.destination);
+      await ctx.resume();
+      outputs[which] = { ctx, node, gain, device };
+      return null;
+    } catch (e) {
+      ctx.close().catch(() => {});
+      const name = (devices.find(d => d.id === device) || {}).name || 'chosen';
+      return `Couldn't open the ${name} device for the ${which} (${e.message || e}).`;
+    }
+  }
+
+  host.onConfig(async c => {
+    await listDevices();
+    const errors = [await open('output', c.output.device, c.output.volume), await open('monitor', c.monitor.device, c.monitor.volume)].filter(Boolean);
+    host.error(errors.length ? errors.join(' ') : null);
+  });
+  host.onSamples((rate, samples) => {
+    for (const o of Object.values(outputs)) if (o) o.node.port.postMessage({ samples, rate });
+  });
+  navigator.mediaDevices.addEventListener('devicechange', listDevices);
+  listDevices();
+</script>

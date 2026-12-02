@@ -1,61 +1,85 @@
 # Development
 
-You need the [.NET 9 SDK](https://dotnet.microsoft.com/download). To build and run:
+You need [Node.js](https://nodejs.org/) 22 or later. To build and run:
 
 ```bash
-dotnet run -c Release --project PresentationPlayer
+npm ci
+npm start
 ```
 
-To make a folder you can copy to another PC:
+`npm run typecheck` checks the TypeScript and `npm test` runs the tests. On Linux, `npm start` may need `-- --no-sandbox` after it, as Electron's sandbox helper isn't set up in a checkout.
 
-```bash
-dotnet publish PresentationPlayer -c Release -r win-x64 --self-contained -o publish
-```
+The app runs the same on Windows and Linux. What has to differ between the two is in [@neriftafu/app-core](https://github.com/internal-events-support/neriftafu-app-core)'s platform layer, which every neriftafu app shares, along with the design system's stylesheets (copied into `static/css/` by the build), the updater, the packaging and the NDI addon.
+
+## NDI
+
+NDI goes out through the core's addon, which `npm run build:native` builds into `build/Release/`. It needs the NDI 6 SDK's headers:
+
+- on Windows, install the [NDI SDK](https://ndi.video/for-developers/ndi-sdk/) or set `NDI_SDK_DIR` to its folder
+- on Linux, `bash node_modules/@neriftafu/app-core/native/ndi/fetch-sdk-linux.sh . /tmp/ndi-sdk` fetches it, puts `libndi.so` in `ndi-runtime/` and the headers in `/tmp/ndi-sdk`; then set `NDI_SDK_DIR=/tmp/ndi-sdk`
+
+Without the addon the app still runs, and says NDI isn't available.
 
 ## How it works
 
 ### Slides output
 
-Google's embedded Slides player runs in a hidden WebView2 browser. The app records its screen with the Chrome DevTools screencast API and sends each frame over NDI, so animations and video look the same as they do in Slides. The display windows draw the same frames, scaled by the graphics card.
+Google's embedded Slides player runs in a hidden window that renders offscreen, and each frame it paints goes out over NDI, so animations and video look the same as they do in Slides. The output windows on this computer's displays draw the same frames with WebGL.
 
-Videos are locked to the best quality Google offers for them, which for some Drive videos is only 720p.
-
-A small script inside the player routes each video's sound into the app, which plays it on the devices picked in Settings → Audio.
+A script in the player's frames (`src/preload/tracker.js`) reports where the player is, drives it with its own keys, and routes each video's sound to the app, which plays it on the devices picked in Settings → Audio, from a hidden window (`static/audio.html`).
 
 ### Opening a deck
 
 The list of slides, the speaker notes and which slides are skipped come from the page of Google's player, so a deck opens in about a second.
 
-The slide pictures follow: the ones around the current slide first, then those in view in the strip, then the rest. They're drawn in a second hidden browser from the vector drawings in the player's page. A few hundred slides take around 20 seconds. Full resolution pictures come from Google's PDF export, which can take Google a minute for a deck that size. A slide that can't be drawn uses Google's own preview of it, but Google only allows a few of those at a time.
+The slide pictures follow: the ones around the current slide first, then those in view in the strip, then the rest. They're drawn in a second hidden window from the vector drawings in the player's page. Full resolution pictures come from Google's PDF export, which can take Google a minute for a few hundred slides. A slide that can't be drawn uses Google's own preview of it.
 
-The drawn pictures of the last dozen decks are kept in `%LOCALAPPDATA%\PresentationPlayer\Pictures`, so a deck that hasn't changed shows them straight away, even after a restart. If it has been edited, the old ones stay until the new ones are ready. They're only used once Google has let the deck be opened, and signing out of Google in the app deletes them.
+The drawn pictures of the last dozen decks are kept in `%LOCALAPPDATA%\PresentationPlayer\Pictures` (`~/.local/share/PresentationPlayer/Pictures` on Linux), so a deck that hasn't changed shows them straight away. They're only used once Google has let the deck be opened, and signing out of Google in the app deletes them.
 
 ### Noticing edits
 
-Google gives every deck a revision number that goes up with each edit. While a deck is open the app reads it from the deck's page every 30 seconds, and compares it with the one from when the deck was opened or refreshed.
+Google gives every deck a revision number that goes up with each edit. While a deck is open the app reads it every 30 seconds, and compares it with the one from when the deck was opened or refreshed.
 
 ### PowerPoint and PDF
 
-These play in a page of the app's own that behaves like Google's player. Windows draws the PDF pages. Converted PowerPoint files are kept in `%LOCALAPPDATA%\PresentationPlayer\Converted`.
+These play in a page of the app's own (`static/local.html`) that behaves like Google's player. pdf.js draws the PDF pages. PowerPoint files are converted by PowerPoint where it's installed, otherwise by LibreOffice, and kept in the local folder's `Converted`.
 
 ### Co-presenter clicker
 
-The clicker page is `clicker/index.html`. The Clicker page workflow publishes it to GitHub Pages with a copy of `PresentationPlayer/wwwroot/peer-link.js` next to it, whenever either changes on `main`. The app's copy of that file has to match the published one, because both ends read and write the same codes.
+The clicker page is `clicker/index.html`. The Clicker page workflow publishes it to GitHub Pages with a copy of `static/ui/peer-link.js` next to it, whenever either changes on `main`. The app's copy of that file has to match the published one, because both ends read and write the same codes.
 
-The connection is a WebRTC data channel, set up without a signalling server. The app makes an offer, waits for its addresses, and packs what's needed (ICE username and password, the certificate fingerprint and up to six addresses) into the link after the `#`. The page answers the same way with its reply code. Each side rebuilds the other's session description from the code. The page can send only `next` and `previous`, and the app sends back the slide number.
+The connection is a WebRTC data channel, set up without a signalling server. The app makes an offer, waits for its addresses, and packs what's needed into the link after the `#`. The page answers the same way with its reply code. The page can send only `next` and `previous`, and the app sends back the slide number.
 
-To try the page locally, serve `clicker/index.html` and `peer-link.js` from the same folder over `http://127.0.0.1`, and swap the start of the app's link for that address.
+## Where things are
+
+| File | What's in it |
+|---|---|
+| `src/main/main.ts` | Starting up, the window, and closing down |
+| `src/main/api.ts` | The web server: the interface and the HTTP API |
+| `src/main/controller.ts` | What's open, where it is, and the two outputs' frames |
+| `src/main/loader.ts` | Opening Google decks, and their pictures |
+| `src/main/local.ts`, `pptx.ts`, `pdf.ts`, `converter.ts` | PowerPoint and PDF files |
+| `src/main/player.ts`, `live.ts` | The live player, and switching between the decks of a master deck |
+| `src/main/frames.ts` | Drawing the holding screens, slides and the presenter view |
+| `src/main/google.ts` | The Google sign-in |
+| `src/main/displays.ts` | The outputs on this computer's displays |
+| `src/main/audio.ts` | The slides' sound |
+| `src/preload/` | What each window can reach of the app |
+| `static/ui/` | The interface, also the web remote |
 
 ## Cutting a release
 
-Bump `<Version>` in `PresentationPlayer.csproj`, then publish a release on GitHub with a tag like `v1.2.0`. The Release workflow builds that tag, taking the version from it, and attaches these a few minutes later:
+```bash
+npm version <patch|minor|major|x.y.z>
+git push --follow-tags
+```
 
-- `PresentationPlayer-Setup.exe`, the installer
-- `…-full.nupkg` and `…-delta.nupkg`, which installed copies update from (the delta is what's changed since the version before)
-- `releases.win.json`, which lists them for the app
+The Release workflow builds a tag like `v3.1.0` and adds these to its release a few minutes later:
 
-Publishing a release sends it to every installed copy as soon as `releases.win.json` is there. Pre-releases aren't offered as updates. To rebuild the files for a release, run the workflow by hand from the Actions tab and give it the tag.
+- `PresentationPlayer-Setup.exe`, the installer, and its `.blockmap`
+- `latest.yml`, where installed copies on Windows look for updates
+- `PresentationPlayer-x86_64.AppImage`, the `.deb`, and `latest-linux.yml` for the AppImage
 
-The installer and updates are made with [Velopack](https://velopack.io). Keep the `Velopack` package and the `vpk` tool (in `.config/dotnet-tools.json`) on the same version.
+A release goes to every installed copy as soon as the `latest` files are there. Pre-releases (`v3.1.0-beta.1`) aren't offered as updates. Running the workflow by hand without a tag makes a trial build, which is kept on the run.
 
-To try an update without publishing, make the packages with `dotnet vpk pack`, as the workflow does, and start an installed copy with the environment variable `PRESENTATIONPLAYER_UPDATES` set to their folder.
+To try an update without releasing, run `npm run dist`, serve `release/` over HTTP, and start an older installed copy with the environment variable `PRESENTATIONPLAYER_UPDATES` set to its address.

@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths:
       - clicker/**
-      - PresentationPlayer/wwwroot/peer-link.js
+      - static/ui/peer-link.js
       - .github/workflows/clicker.yml
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p site/clicker
           cp clicker/* site/clicker/
-          cp PresentationPlayer/wwwroot/peer-link.js site/clicker/
+          cp static/ui/peer-link.js site/clicker/
 
       - uses: actions/configure-pages@v5
 

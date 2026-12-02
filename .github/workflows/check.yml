@@ -1,0 +1,61 @@
+# Checks every pull request, and main, on Windows and Linux: the app, its NDI addon and its tests have to build and
+# pass on both.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-latest] # VS 2022; node-gyp 11 cannot detect VS 2026 on windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch NDI 6 SDK (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          choco install innoextract -y --no-progress
+          Invoke-WebRequest -Uri 'https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe' -OutFile ndi-sdk.exe
+          innoextract -s -d ndi-x ndi-sdk.exe
+          $h = Get-ChildItem -Recurse ndi-x -Filter Processing.NDI.Lib.h | Select-Object -First 1
+          if (-not $h) { throw 'NDI SDK headers not found' }
+          New-Item -ItemType Directory -Force C:\NDI6SDK | Out-Null
+          Copy-Item -Recurse $h.Directory.FullName C:\NDI6SDK\Include
+          "NDI_SDK_DIR=C:\NDI6SDK" >> $env:GITHUB_ENV
+
+      - name: Fetch NDI 6 SDK (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          bash node_modules/@neriftafu/app-core/native/ndi/fetch-sdk-linux.sh . "$RUNNER_TEMP/ndi-sdk"
+          echo "NDI_SDK_DIR=$RUNNER_TEMP/ndi-sdk" >> "$GITHUB_ENV"
+
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:native
+      - run: npm run build

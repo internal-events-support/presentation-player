@@ -1,5 +1,10 @@
-bin/
-obj/
-publish/
-.vs/
-*.user
+node_modules/
+dist/
+build/
+release/
+*.log
+test/.out/
+static/css/tokens.css
+static/css/settings.css
+static/css/window.css
+ndi-runtime/

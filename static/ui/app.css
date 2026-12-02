@@ -209,8 +209,8 @@ kbd {
 /* ---------- App layout ---------- */
 .app {
   display: grid; height: 100vh;
-  grid-template: var(--topbar-h) minmax(0, 1fr) / var(--sidebar-w) minmax(0, 1fr);
-  grid-template-areas: "top top" "side main";
+  grid-template: var(--topbar-h) minmax(0, 1fr) 26px / var(--sidebar-w) minmax(0, 1fr);
+  grid-template-areas: "top top" "side main" "foot foot";
 }
 .app[data-view="empty"] { grid-template-columns: 0 minmax(0, 1fr); }
 .app[data-view="empty"] .sidebar, .app[data-view="empty"] .deck, .app[data-view="empty"] .deck-actions { display: none; }
@@ -221,8 +221,23 @@ kbd {
   grid-area: top; position: relative; z-index: 4;
   display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 12px;
   padding: 0 12px; background: var(--toolbar-bg); border-bottom: 1px solid var(--hairline);
+  /* On Windows it's the title bar, with Windows' own buttons over the right end. */
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
   -webkit-app-region: drag; app-region: drag;
 }
+/* In a browser, or under the desktop's own title bar on Linux, it's just a bar. */
+.native-frame .topbar { -webkit-app-region: no-drag; app-region: no-drag; }
+
+/* ---------- Status bar ---------- */
+.statusbar {
+  grid-area: foot; display: flex; align-items: center; gap: 18px; min-width: 0; padding: 0 12px;
+  background: var(--toolbar-bg); border-top: 1px solid var(--hairline); font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap;
+}
+.statusbar > span { overflow: hidden; text-overflow: ellipsis; }
+.statusbar .sb-spacer { flex: 1; }
+.statusbar .sb-bad { color: var(--orange); }
+.statusbar .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--text-3); vertical-align: 0; }
+.statusbar .dot.on { background: var(--green); }
 .topbar button, .topbar a { -webkit-app-region: no-drag; app-region: no-drag; }
 .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .topbar-right { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
@@ -240,16 +255,6 @@ kbd {
 /* Looks like the top bar's buttons, but there's nothing to press. */
 .chip-warn.btn-warn, .chip-warn.btn-warn:hover:not(:disabled), .chip-warn.btn-warn:active:not(:disabled) { cursor: default; background: rgba(255, 159, 10, .14); }
 
-/* Minimise / maximise / close, only in the app's own window */
-.win-buttons { display: none; align-self: stretch; margin: 0 -12px 0 4px; }
-.has-frame .win-buttons { display: flex; }
-.win-buttons button { width: 46px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); display: grid; place-items: center; }
-.win-buttons button:hover { background: rgba(255, 255, 255, .1); }
-.win-buttons button:active { background: rgba(255, 255, 255, .06); }
-.win-buttons .win-close:hover { background: #C42B1C; color: #fff; }
-.win-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
-.win-buttons .i-restore, .is-maximized .win-buttons .i-max { display: none; }
-.is-maximized .win-buttons .i-restore { display: block; }
 
 /* ---------- Presentations panel ---------- */
 .sidebar { grid-area: side; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid rgba(0, 0, 0, .4); background: var(--window-bg); }
@@ -584,6 +589,7 @@ kbd {
   body { overflow: auto; }
   .app, .app[data-view="empty"] { height: 100dvh; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); grid-template-areas: "top" "main"; }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 48px; padding: 6px 10px; gap: 8px; }
+  .statusbar { display: none; }
   .only-mobile { display: inline-flex; }
   .app[data-view="empty"] .only-mobile { display: none; }
   .app[data-view="stage"] .app-title { display: none; }

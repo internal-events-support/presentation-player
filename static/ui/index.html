@@ -102,14 +102,6 @@
         <button class="btn btn-pill" id="settingsBtn" type="button" title="Settings (Ctrl ,)" hidden>
           <svg class="ic"><use href="#i-gear"/></svg><span>Settings</span>
         </button>
-        <div class="win-buttons">
-          <button type="button" data-win="minimize" title="Minimise" aria-label="Minimise" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
-          <button type="button" data-win="maximize" title="Maximise" aria-label="Maximise" tabindex="-1">
-            <svg class="i-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg>
-            <svg class="i-restore" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg>
-          </button>
-          <button type="button" class="win-close" data-win="close" title="Close" aria-label="Close" tabindex="-1"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
-        </div>
       </div>
     </header>
 
@@ -248,6 +240,15 @@
         </section>
       </section>
     </main>
+
+    <!-- ============ Status bar ============ -->
+    <footer class="statusbar" id="statusbar">
+      <span id="sbNdi"></span>
+      <span id="sbRemote"></span>
+      <span class="sb-spacer"></span>
+      <span id="sbStatus"></span>
+      <span id="sbVersion"></span>
+    </footer>
   </div>
 
   <!-- ============ Open ============ -->

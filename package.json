@@ -1,6 +1,6 @@
 {
   "name": "presentation-player",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Runs Google Slides, PowerPoint and PDF presentations at events, with the slides and a presenter view over NDI",
   "main": "dist/main/main.js",
   "private": true,

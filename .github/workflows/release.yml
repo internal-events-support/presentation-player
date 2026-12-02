@@ -1,100 +1,185 @@
+# Builds the Windows installer and the Linux AppImage and .deb, and the files installed copies update themselves from,
+# and adds them to the GitHub Release whenever a version is cut (a v*.*.* tag). Cut a version with:
+#   npm version <patch|minor|major|x.y.z> && git push --follow-tags
+# Every installed copy then updates to it, unless it is a pre-release (v1.2.3-beta.1).
+# Run by hand without a tag for a trial build: the packages are kept on the run and nothing is released.
 name: Release
 
-# Builds the Windows installer, and the packages installed copies update themselves from, and attaches
-# them to the release whenever a release is published.
-# It can also be run by hand against an existing release tag (e.g. to rebuild an asset).
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build and attach to (e.g. v1.0.1)
-        required: true
+        description: 'Existing tag to (re)build, e.g. v3.0.0. Empty = trial build, nothing released'
+        required: false
 
 permissions:
   contents: write
 
-jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - name: Work out the version from the tag
-        id: version
-        shell: pwsh
-        run: |
-          $tag = '${{ github.event.release.tag_name || inputs.tag }}'
-          $version = $tag.TrimStart('v')
-          if ($version -notmatch '^\d+\.\d+\.\d+') { throw "Tag '$tag' isn't a version like v1.2.3" }
-          "tag=$tag" >> $env:GITHUB_OUTPUT
-          "version=$version" >> $env:GITHUB_OUTPUT
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
 
+jobs:
+  windows:
+    runs-on: windows-2022 # VS 2022; node-gyp 11 cannot detect VS 2026 on windows-latest
+    timeout-minutes: 40
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+      NDI_SDK_DIR: C:\NDI6SDK
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.version.outputs.tag }}
+          ref: ${{ env.TAG || github.ref }}
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v4
         with:
-          dotnet-version: 9.0.x
+          node-version: 22
+          cache: npm
 
-      - name: Build the app
-        shell: pwsh
-        run: >
-          dotnet publish PresentationPlayer -c Release -r win-x64 --self-contained
-          -p:DebugType=none
-          -p:Version=${{ steps.version.outputs.version }}
-          -o publish
-
-      # The version before, so that updating from it only downloads what's changed.
-      - name: Get the previous version
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check tag matches package.json version
+        if: env.TAG != ''
+        shell: bash
         run: |
-          New-Item -ItemType Directory packages | Out-Null
-          $version = [version]'${{ steps.version.outputs.version }}'
-          $releases = gh release list --limit 50 --exclude-drafts --exclude-pre-releases --json tagName --repo '${{ github.repository }}' | ConvertFrom-Json
-          if ($LASTEXITCODE) { throw "Couldn't list the releases" }
-          $previous = $releases.tagName | Where-Object { $_ -match '^v?\d+\.\d+\.\d+$' -and [version]$_.TrimStart('v') -lt $version } |
-            Sort-Object { [version]$_.TrimStart('v') } | Select-Object -Last 1
-          if ($previous) { gh release download $previous --pattern '*-full.nupkg' --dir packages --repo '${{ github.repository }}' }
-          # 2.0.0 and older have no package. Without one, updating downloads the whole app.
-          $global:LASTEXITCODE = 0
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$TAG" ] || { echo "::error::Tag $TAG does not match package.json v$v"; exit 1; }
 
-      # The id is also the folder it's installed in, under %LOCALAPPDATA%. It can't be PresentationPlayer,
-      # which is where the app keeps its data, and can't change without breaking updates.
-      - name: Build the installer and update packages
+      - name: Fetch NDI 6 SDK (headers)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          choco install innoextract -y --no-progress
+          Invoke-WebRequest -Uri 'https://downloads.ndi.tv/SDK/NDI_SDK/NDI%206%20SDK.exe' -OutFile ndi-sdk.exe
+          innoextract -s -d ndi-x ndi-sdk.exe
+          $h = Get-ChildItem -Recurse ndi-x -Filter Processing.NDI.Lib.h | Select-Object -First 1
+          if (-not $h) { throw 'NDI SDK headers not found' }
+          New-Item -ItemType Directory -Force $env:NDI_SDK_DIR | Out-Null
+          Copy-Item -Recurse $h.Directory.FullName "$env:NDI_SDK_DIR\Include"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build the installer
+        run: npm run dist
+
+      - name: Check the built app starts
         shell: pwsh
         run: |
-          dotnet tool restore
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet vpk pack --skip-updates `
-            --packId neriftafu.PresentationPlayer `
-            --packTitle "Presentation Player" `
-            --packAuthors neriftafu `
-            --packVersion "${{ steps.version.outputs.version }}" `
-            --packDir publish `
-            --mainExe PresentationPlayer.exe `
-            --icon PresentationPlayer/app.ico `
-            --framework webview2 `
-            --noPortable `
-            --outputDir packages
-
-      - name: Attach them to the release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = '${{ steps.version.outputs.version }}'
-          Move-Item packages/neriftafu.PresentationPlayer-win-Setup.exe PresentationPlayer-Setup.exe
-          # Each release only lists its own packages; the app puts the lists together.
-          $feed = Get-Content packages/releases.win.json -Raw | ConvertFrom-Json
-          $feed.Assets = @($feed.Assets | Where-Object Version -eq $version)
-          if (-not $feed.Assets) { throw "No packages were made for $version" }
-          $feed | ConvertTo-Json -Depth 10 | Set-Content releases.win.json
-          $files = @('PresentationPlayer-Setup.exe') + @($feed.Assets | ForEach-Object { "packages/$($_.FileName)" })
-          # The list goes last: the app looks for updates in it.
-          foreach ($upload in $files, @('releases.win.json')) {
-            gh release upload "${{ steps.version.outputs.tag }}" @upload --clobber --repo "${{ github.repository }}"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $settings = "$env:RUNNER_TEMP\pp\settings.json"
+          New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
+          '{"ApiPort": 18080}' | Set-Content $settings
+          $p = Start-Process "release\win-unpacked\Presentation Player.exe" -ArgumentList '--settings', $settings -PassThru
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep 1
+            try {
+              $page = (Invoke-WebRequest http://127.0.0.1:18080/ -UseBasicParsing -TimeoutSec 2).Content
+              $state = (Invoke-WebRequest http://127.0.0.1:18080/api/state -UseBasicParsing -TimeoutSec 2).Content
+              if ($page -match 'Presentation Player' -and $state -match '"live":true') { $ok = $true; break }
+            } catch { }
           }
+          if ($p.HasExited) { throw "The app exited with $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw 'The app started but its server did not answer' }
+
+      - name: Keep the trial build
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: PresentationPlayer-trial
+          path: release/*.exe
+          retention-days: 7
+
+      # latest.yml goes last: installed copies look for updates in it. The .blockmap lets them download only what changed.
+      - name: Publish to the GitHub Release
+        if: env.TAG != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(release/PresentationPlayer-Setup.exe release/PresentationPlayer-Setup.exe.blockmap)
+          pre=() feed=(release/latest.yml)
+          if [[ "$TAG" == *-* ]]; then pre=(--prerelease) feed=(); fi
+          ls -l "${files[@]}" "${feed[@]}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            for f in "${feed[@]}"; do gh release upload "$TAG" "$f" --clobber; done
+          else
+            gh release create "$TAG" "${files[@]}" "${feed[@]}" "${pre[@]}" --verify-tag --title "Presentation Player $TAG" --generate-notes
+          fi
+
+  # The AppImage updates itself from latest-linux.yml. The packages carry libndi.so from the NDI SDK for Linux, since
+  # Linux has no NDI runtime to install. It waits for the Windows job, which makes the release.
+  linux:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG || github.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch NDI 6 SDK for Linux
+        timeout-minutes: 10
+        run: |
+          bash node_modules/@neriftafu/app-core/native/ndi/fetch-sdk-linux.sh . "$RUNNER_TEMP/ndi-sdk"
+          echo "NDI_SDK_DIR=$RUNNER_TEMP/ndi-sdk" >> "$GITHUB_ENV"
+
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build the AppImage and .deb
+        run: npm run dist:linux
+
+      - name: Check the built app starts
+        run: |
+          mkdir -p "$RUNNER_TEMP/pp"
+          echo '{"ApiPort": 18080}' > "$RUNNER_TEMP/pp/settings.json"
+          xvfb-run -a release/linux-unpacked/presentation-player --no-sandbox --settings "$RUNNER_TEMP/pp/settings.json" > "$RUNNER_TEMP/app.log" 2>&1 &
+          run=$!
+          ok=0
+          for i in $(seq 1 40); do
+            sleep 1
+            page=$(curl -sf --max-time 2 http://127.0.0.1:18080/ || true)
+            state=$(curl -sf --max-time 2 http://127.0.0.1:18080/api/state || true)
+            if [[ "$page" == *'Presentation Player'* && "$state" == *'"live":true'* && "$state" != *'NDI runtime not found'* ]]; then ok=1; break; fi
+          done
+          pkill -P $run || true; kill $run || true
+          ls -l release/linux-unpacked/resources/ndi/
+          [ $ok = 1 ] || { cat "$RUNNER_TEMP/app.log"; echo "$state"; echo '::error::The app did not start with NDI'; exit 1; }
+
+      - name: Keep the trial build
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: PresentationPlayer-linux-trial
+          path: |
+            release/*.AppImage
+            release/*.deb
+          retention-days: 7
+
+      - name: Publish to the GitHub Release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(release/PresentationPlayer-x86_64.AppImage release/*.deb)
+          feed=(release/latest-linux.yml)
+          if [[ "$TAG" == *-* ]]; then feed=(); fi
+          ls -l "${files[@]}" "${feed[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
+          for f in "${feed[@]}"; do gh release upload "$TAG" "$f" --clobber; done

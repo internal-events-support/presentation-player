@@ -49,8 +49,11 @@
   async function listDevices() {
     try {
       // Device names only come with the media permission, which the app gives this window.
-      const all = await navigator.mediaDevices.enumerateDevices();
-      devices = all.filter(d => d.kind === 'audiooutput').map(d => ({ id: d.deviceId, name: d.label || 'Sound device', isDefault: d.deviceId === 'default' }));
+      const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+      // The system's default is listed again under the id "default"; it's marked on the device it is instead.
+      const def = all.find(d => d.deviceId === 'default');
+      devices = all.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications')
+        .map(d => ({ id: d.deviceId, name: d.label || 'Sound device', isDefault: !!def && d.groupId === def.groupId }));
       host.devices(devices);
     } catch { /* none to tell */ }
   }
